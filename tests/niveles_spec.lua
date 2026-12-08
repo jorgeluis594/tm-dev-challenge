@@ -181,6 +181,10 @@ return function (t)
           local s = ps[apoyo]
           local seAcaba = (haciaDerecha and centro > s.x + s.w) or (not haciaDerecha and centro < s.x)
           entrada.saltar = seAcaba or hueco <= 30
+        else
+          -- En el aire mantiene el botón mientras sube (soltarlo corta el
+          -- salto) y lo suelta al bajar, para poder volver a pulsarlo al caer.
+          entrada.saltar = j.vy < 0
         end
       end
       m:actualizar(1 / 60, entrada)
