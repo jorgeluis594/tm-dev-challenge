@@ -16,8 +16,16 @@ function pintar.mundo(m)
 
   love.graphics.setColor(0.55, 0.6, 0.7)
   love.graphics.print(
-    "flechas o A/D · espacio salta · R reinicia · C copia · E entrega ya · " ..
+    "flechas o A/D · espacio salta · R reinicia · P pausa · C copia · E entrega ya · " ..
     "1-9 / N nivel · F5 recarga tu código · TAB esconde el panel", 14, 12)
+
+  if m.pausado then
+    local w, h = m.limite, love.graphics.getHeight()
+    love.graphics.setColor(0, 0, 0, 0.55)
+    love.graphics.rectangle("fill", 0, 0, w, h)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.printf("PAUSA · P para seguir", 0, h / 2 - 8, w, "center")
+  end
   love.graphics.setColor(1, 1, 1)
 end
 

@@ -74,6 +74,7 @@ function motor.nuevo(ancho, alto)
     m.plataformas[i] = { x = b.x, y = b.y, w = b.w, h = b.h }
   end
   m.inicio = { x = nivel.inicio.x, y = nivel.inicio.y }
+  m.pausado = false
   return m
 end
 
@@ -81,10 +82,23 @@ local function solapan(a, b)
   return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 end
 
+--- Con P: pausa o quita la pausa (R-50).
+function motor:alternarPausa()
+  self.pausado = not self.pausado
+end
+
 --- Un paso de simulación. `entrada` es { izquierda, derecha, saltar }.
 function motor:actualizar(dt, entrada)
   local j = self.jugador
   entrada = entrada or {}
+
+  -- R-50: en pausa no se mueve nada; es la única comprobación de pausa del motor.
+  -- Solo se apunta si el salto está apretado, para que mantenerlo durante la
+  -- pausa no cuente como pulsación nueva al despausar.
+  if self.pausado then
+    j.saltarAntes = entrada.saltar and true or false
+    return self
+  end
 
   j.vx = 0
   if entrada.izquierda then j.vx = -VELOCIDAD end

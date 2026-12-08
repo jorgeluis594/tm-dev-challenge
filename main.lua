@@ -259,6 +259,7 @@ function love.keypressed(tecla)
   -- acabado y probado no gana nada mirando el reloj.
   if tecla == "e" then decision.terminarYa(requisitos) end
   if tecla == "r" then fallo = nil; pcall(function () mundo:reiniciar() end) end
+  if tecla == "p" then pcall(function () mundo:alternarPausa() end) end
   -- Los requisitos se trabajan pegándoselos a tu agente de uno en uno, y en un
   -- lienzo no se pueden seleccionar con el ratón. Shift+número copia el suyo;
   -- C los copia todos, para cuando quieras el panorama completo.
