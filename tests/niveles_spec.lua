@@ -196,8 +196,9 @@ return function (t)
   local textoRepo = love.filesystem.read("niveles.json")
   local delRepo = textoRepo and niveles.leer(textoRepo) or {}
 
-  t("niveles.json trae al menos tres niveles, y no son el mismo repetido", function (esperar)
-    esperar(#delRepo >= 3, "hay " .. #delRepo)
+  -- R-13 pedía tres; R-82, que llegó después, pide dejar uno solo.
+  t("niveles.json trae al menos un nivel, y ninguno repetido", function (esperar)
+    esperar(#delRepo >= 1, "hay " .. #delRepo)
     local vistos = {}
     for _, n in ipairs(delRepo) do
       local huella = {}
