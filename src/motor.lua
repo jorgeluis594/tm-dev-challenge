@@ -16,22 +16,46 @@ local GRAVEDAD = 1800      -- px/s²
 local VELOCIDAD = 260      -- px/s en horizontal
 local IMPULSO = 620        -- px/s al saltar
 
---- Un mundo nuevo, con su suelo y sus plataformas.
-function motor.nuevo(ancho, alto)
-  local m = setmetatable({}, motor)
-  m.ancho, m.alto = ancho or 960, alto or 540
-  -- Hasta dónde puede llegar por la derecha. Por defecto, el borde de la
-  -- pantalla; quien lo crea puede acercarlo (p. ej. hasta antes del panel).
-  m.limite = m.ancho
-  m.jugador = { x = 80, y = 100, vx = 0, vy = 0, w = 28, h = 36, enSuelo = false }
-  m.plataformas = {
-    { x = 0,   y = m.alto - 40, w = m.ancho, h = 40 },   -- el suelo
-    -- Cada escalón sube 90 px: el salto llega a unos 107 (IMPULSO² / 2·GRAVEDAD),
-    -- así que con más de eso la plataforma se ve pero no se alcanza.
-    { x = 220, y = m.alto - 130, w = 180, h = 18 },
-    { x = 480, y = m.alto - 220, w = 200, h = 18 },
+--- El nivel de siempre, en datos: lo que se usa si no llega otro.
+--- Mismo formato que cada entrada de `niveles.json` (ver src/niveles.lua).
+function motor.nivelPorDefecto(ancho, alto)
+  ancho, alto = ancho or 960, alto or 540
+  return {
+    nombre = "Escalones",
+    ancho = ancho, alto = alto,
+    inicio = { x = 80, y = 100 },
+    bloques = {
+      { x = 0,   y = alto - 40,  w = ancho, h = 40 },   -- el suelo
+      -- Cada escalón sube 90 px: el salto llega a unos 107 (IMPULSO² / 2·GRAVEDAD),
+      -- así que con más de eso la plataforma se ve pero no se alcanza.
+      { x = 220, y = alto - 130, w = 180, h = 18 },
+      { x = 480, y = alto - 220, w = 200, h = 18 },
+    },
   }
-  m.inicio = { x = m.jugador.x, y = m.jugador.y }
+end
+
+--- Un mundo nuevo, con su suelo y sus plataformas.
+---   motor.nuevo(nivel)         un nivel ya validado (src/niveles.lua)
+---   motor.nuevo(ancho, alto)   el nivel por defecto a ese tamaño
+---   motor.nuevo()              el nivel por defecto a 960×540
+function motor.nuevo(ancho, alto)
+  local nivel
+  if type(ancho) == "table" then nivel = ancho
+  else nivel = motor.nivelPorDefecto(ancho, alto) end
+
+  local m = setmetatable({}, motor)
+  m.nombre = nivel.nombre
+  m.ancho, m.alto = nivel.ancho, nivel.alto
+  -- Hasta dónde puede llegar por la derecha. Por defecto, el borde del nivel;
+  -- quien lo crea puede acercarlo (p. ej. hasta antes del panel).
+  m.limite = m.ancho
+  m.jugador = { x = nivel.inicio.x, y = nivel.inicio.y, vx = 0, vy = 0, w = 28, h = 36, enSuelo = false }
+  -- Se copian: el mundo no toca los datos del nivel, que se reutilizan al volver a él.
+  m.plataformas = {}
+  for i, b in ipairs(nivel.bloques) do
+    m.plataformas[i] = { x = b.x, y = b.y, w = b.w, h = b.h }
+  end
+  m.inicio = { x = nivel.inicio.x, y = nivel.inicio.y }
   return m
 end
 
