@@ -67,7 +67,7 @@ function motor.nuevo(ancho, alto)
   -- quien lo crea puede acercarlo (p. ej. hasta antes del panel).
   m.limite = m.ancho
   m.jugador = { x = nivel.inicio.x, y = nivel.inicio.y, vx = 0, vy = 0, w = 28, h = 36, enSuelo = false,
-    saltarAntes = false, coyote = 0, buffer = 0 }
+    saltarAntes = false, coyote = 0, buffer = 0, saltoAereo = false }
   -- Se copian: el mundo no toca los datos del nivel, que se reutilizan al volver a él.
   m.plataformas = {}
   for i, b in ipairs(nivel.bloques) do
@@ -94,11 +94,19 @@ function motor:actualizar(dt, entrada)
   local pulsa = entrada.saltar and not j.saltarAntes
   j.saltarAntes = entrada.saltar and true or false
   if pulsa then j.buffer = BUFFER end
-  if j.enSuelo then j.coyote = COYOTE end
+  -- En el suelo no queda salto en el aire guardado: solo lo da despegar saltando
+  -- (también con coyote). Caerse de un borde sin saltar no da ninguno (R-23).
+  if j.enSuelo then j.coyote, j.saltoAereo = COYOTE, false end
   if j.buffer > 0 and j.coyote > 0 then
     j.vy = -IMPULSO
     j.enSuelo = false
     j.buffer, j.coyote = 0, 0
+    j.saltoAereo = true
+  elseif pulsa and j.saltoAereo then
+    -- El salto en el aire: mismo impulso que uno normal, y se gasta la pulsación
+    -- para que no salte otra vez al aterrizar.
+    j.vy = -IMPULSO
+    j.buffer, j.saltoAereo = 0, false
   end
   j.buffer = math.max(0, j.buffer - dt)
   j.coyote = math.max(0, j.coyote - dt)
@@ -146,7 +154,7 @@ end
 function motor:reiniciar()
   local j = self.jugador
   j.x, j.y, j.vx, j.vy, j.enSuelo = self.inicio.x, self.inicio.y, 0, 0, false
-  j.coyote, j.buffer = 0, 0
+  j.coyote, j.buffer, j.saltoAereo = 0, 0, false
 end
 
 return motor
