@@ -12,19 +12,21 @@
   atraviesa el suelo. A partir de ahí, los requisitos van llegando solos.
 ]]
 
--- `motor` y `pintar` no son locales fijos: F5 los vuelve a cargar.
+-- `motor`, `pintar` y `jugadores` no son locales fijos: F5 los vuelve a cargar.
 local motor = require("src.motor")
 local pintar = require("src.pintar")
 local niveles = require("src.niveles")
 local requisitos = require("src.requisitos")
 local decision = require("src.decision")
 local plan = require("src.plan")
+local jugadores = require("src.jugadores")
 
 -- Cámbialo si te damos otra: es el endpoint del goteo.
 local ENDPOINT = os.getenv("TM_ENDPOINT") or
   "https://script.google.com/macros/s/AKfycbzAnxZy6WchTCI93EArs_-bHfEhOm0XoBSa7HhuLEgi6egs6KLzQ4miCovR7Y2A1GH5Ug/exec"
 
-local mundo, panel, correo, clave = nil, true, nil, nil
+-- R-70: un mundo por jugador, del mismo nivel. J1 arriba (WASD), J2 abajo (flechas).
+local mundos, panel, correo, clave = {}, true, nil, nil
 local copiado = 0        -- segundos que queda el aviso en pantalla
 local copiadoQue = ""    -- qué se copió, para decirlo en el aviso
 local fallo = nil        -- el último error de tu código, si lo hubo
@@ -53,12 +55,27 @@ local function cargarNiveles()
   if nivelActual > #listaNiveles then nivelActual = 1 end
 end
 
+--- Dónde se pinta el mundo i con la ventana de ahora (src/jugadores.lua).
+local function vistaDe(i)
+  return jugadores.vista(i, love.graphics.getWidth(), love.graphics.getHeight(), mundos[i])
+end
+
 --- El jugador no pasa del panel: con el panel visible, la pared está justo antes.
 --- El panel se pinta contra el borde de la ventana, así que la pared sale del
 --- ancho de la ventana, no del nivel (el motor ya la recorta al ancho del nivel).
+--- Cada mundo se pinta escalado, así que la pared se pasa a sus coordenadas.
 local function ajustarLimite()
-  if not mundo then return end
-  mundo.limite = panel and (love.graphics.getWidth() - pintar.ANCHO_PANEL) or mundo.ancho
+  local W = love.graphics.getWidth()
+  for i, m in ipairs(mundos) do
+    m.limite = jugadores.limite(vistaDe(i), W, pintar.ANCHO_PANEL, panel, m)
+  end
+end
+
+--- Los dos mundos, nuevos, en el nivel actual.
+local function mundosNuevos()
+  local res = {}
+  for i = 1, jugadores.N do res[i] = motor.nuevo(listaNiveles[nivelActual]) end
+  return res
 end
 
 --[[
@@ -93,13 +110,17 @@ local function recargar()
     motor = require("src.motor")
     pintar = require("src.pintar")
     niveles = require("src.niveles")
+    jugadores = require("src.jugadores")
     cargarNiveles()
-    local nuevo = motor.nuevo(listaNiveles[nivelActual])
-    -- Se conserva dónde estabas: recargar no debería devolverte al principio.
-    if mundo and mundo.jugador and nuevo.jugador then
-      nuevo.jugador.x, nuevo.jugador.y = mundo.jugador.x, mundo.jugador.y
+    local nuevos = mundosNuevos()
+    -- Se conserva dónde estaba cada uno: recargar no debería devolverte al principio.
+    for i, nuevo in ipairs(nuevos) do
+      local viejo = mundos[i]
+      if viejo and viejo.jugador and nuevo.jugador then
+        nuevo.jugador.x, nuevo.jugador.y = viejo.jugador.x, viejo.jugador.y
+      end
     end
-    mundo = nuevo
+    mundos = nuevos
     ajustarLimite()
   end)
 
@@ -153,12 +174,12 @@ function love.load(args)
   if not requisitos.run and not plan.activo then requisitos.reanudar(ENDPOINT) end
 
   cargarNiveles()
-  mundo = motor.nuevo(listaNiveles[nivelActual])
+  mundos = mundosNuevos()
   ajustarLimite()
 end
 
 function love.update(dt)
-  if not mundo then return end
+  if not mundos[1] then return end
   if plan.activo then
     if plan.listo then sellarYEmpezar() end
     return
@@ -183,20 +204,24 @@ function love.update(dt)
   -- Tu código, en una red. Un error no cierra el proceso: se enseña en pantalla
   -- y el resto sigue vivo.
   local ok, err = pcall(function ()
-    mundo:actualizar(dt, {
-      izquierda = love.keyboard.isDown("left", "a"),
-      derecha = love.keyboard.isDown("right", "d"),
-      saltar = love.keyboard.isDown("space", "up", "w"),
-    })
+    -- J1 solo obedece a W/A/D y J2 solo a las flechas; el espacio ya no salta.
+    local entradas = jugadores.entradas(love.keyboard.isDown)
+    for i, m in ipairs(mundos) do m:actualizar(dt, entradas[i]) end
   end)
   if not ok then fallo = tostring(err) end
 end
 
 function love.draw()
-  if not mundo then return end
+  if not mundos[1] then return end
   if plan.activo then plan.dibujar(); return end
 
-  local ok, err = pcall(pintar.mundo, mundo)
+  local ok, err = pcall(function ()
+    local vistas = {}
+    for i = 1, #mundos do vistas[i] = vistaDe(i) end
+    pintar.mundos(mundos, vistas, jugadores.ETIQUETAS)
+  end)
+  -- Si el pintado reventó a medias, que no se quede recortado a una mitad.
+  if not ok then love.graphics.setScissor() end
   if not ok then fallo = tostring(err) end
 
   if falloRed then
@@ -239,12 +264,12 @@ function love.textinput(t)
   if plan.activo then plan.texto(t) else decision.texto(t) end
 end
 
---- Ir a un nivel es empezarlo de cero: mundo nuevo (jugador en el inicio, sin
---- velocidad ni salto a medias) y la pared del panel recalculada.
+--- Ir a un nivel es empezarlo de cero: mundos nuevos (los dos jugadores en el
+--- inicio, sin velocidad ni salto a medias) y la pared del panel recalculada.
 local function irANivel(i)
   nivelActual = i
   local ok, err = pcall(function ()
-    mundo = motor.nuevo(listaNiveles[nivelActual])
+    mundos = mundosNuevos()
     ajustarLimite()
   end)
   if not ok then fallo = tostring(err) end
@@ -258,8 +283,12 @@ function love.keypressed(tecla)
   -- Terminar antes es un resultado, no una rendición: quien ya tiene lo suyo
   -- acabado y probado no gana nada mirando el reloj.
   if tecla == "e" then decision.terminarYa(requisitos) end
-  if tecla == "r" then fallo = nil; pcall(function () mundo:reiniciar() end) end
-  if tecla == "p" then pcall(function () mundo:alternarPausa() end) end
+  -- R, P, 1-9, N y F5 son de la partida, no de un jugador: afectan a los dos.
+  if tecla == "r" then
+    fallo = nil
+    pcall(function () for _, m in ipairs(mundos) do m:reiniciar() end end)
+  end
+  if tecla == "p" then pcall(function () for _, m in ipairs(mundos) do m:alternarPausa() end end) end
   -- Los requisitos se trabajan pegándoselos a tu agente de uno en uno, y en un
   -- lienzo no se pueden seleccionar con el ratón. Shift+número copia el suyo;
   -- C los copia todos, para cuando quieras el panorama completo.
@@ -296,7 +325,8 @@ function love.wheelmoved(_, dy)
   if panel then pintar.rueda(dy) end
 end
 
--- El nivel tiene su tamaño fijo: cambiar la ventana solo mueve la pared del panel.
+-- El nivel tiene su tamaño fijo: cambiar la ventana cambia la escala de cada
+-- mitad y, con ella, dónde cae la pared del panel en el mundo.
 function love.resize()
   ajustarLimite()
 end
