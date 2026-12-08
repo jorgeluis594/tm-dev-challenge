@@ -30,6 +30,12 @@ local fallo = nil        -- el último error de tu código, si lo hubo
 local falloRed = nil     -- y el del panel, que nunca debería tumbar la partida
 local recargado = 0      -- segundos que queda el aviso de recarga
 
+--- El jugador no pasa del panel: con el panel visible, la pared está justo antes.
+local function ajustarLimite()
+  if not mundo then return end
+  mundo.limite = panel and (mundo.ancho - pintar.ANCHO_PANEL) or mundo.ancho
+end
+
 --[[
   F5: recargar tu código sin reiniciar la partida.
 
@@ -65,6 +71,7 @@ local function recargar()
       nuevo.jugador.x, nuevo.jugador.y = mundo.jugador.x, mundo.jugador.y
     end
     mundo = nuevo
+    ajustarLimite()
   end)
 
   if not ok then
@@ -117,6 +124,7 @@ function love.load(args)
   if not requisitos.run and not plan.activo then requisitos.reanudar(ENDPOINT) end
 
   mundo = motor.nuevo(love.graphics.getWidth(), love.graphics.getHeight())
+  ajustarLimite()
 end
 
 function love.update(dt)
@@ -192,7 +200,7 @@ function love.keypressed(tecla)
   if plan.teclado(tecla) then return end
   if decision.teclado(tecla, requisitos) then return end
   decision.cerrarAviso(requisitos)
-  if tecla == "tab" then panel = not panel end
+  if tecla == "tab" then panel = not panel; ajustarLimite() end
   -- Terminar antes es un resultado, no una rendición: quien ya tiene lo suyo
   -- acabado y probado no gana nada mirando el reloj.
   if tecla == "e" then decision.terminarYa(requisitos) end
@@ -224,5 +232,5 @@ function love.wheelmoved(_, dy)
 end
 
 function love.resize(w, h)
-  if mundo then mundo.ancho, mundo.alto = w, h end
+  if mundo then mundo.ancho, mundo.alto = w, h; ajustarLimite() end
 end

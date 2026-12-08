@@ -20,6 +20,9 @@ local IMPULSO = 620        -- px/s al saltar
 function motor.nuevo(ancho, alto)
   local m = setmetatable({}, motor)
   m.ancho, m.alto = ancho or 960, alto or 540
+  -- Hasta dónde puede llegar por la derecha. Por defecto, el borde de la
+  -- pantalla; quien lo crea puede acercarlo (p. ej. hasta antes del panel).
+  m.limite = m.ancho
   m.jugador = { x = 80, y = 100, vx = 0, vy = 0, w = 28, h = 36, enSuelo = false }
   m.plataformas = {
     { x = 0,   y = m.alto - 40, w = m.ancho, h = 40 },   -- el suelo
@@ -77,7 +80,8 @@ function motor:actualizar(dt, entrada)
 
   -- No se sale por los lados.
   if j.x < 0 then j.x = 0 end
-  if j.x + j.w > self.ancho then j.x = self.ancho - j.w end
+  local limite = math.min(self.limite or self.ancho, self.ancho)
+  if j.x + j.w > limite then j.x = limite - j.w end
 
   -- Si se cae del mundo, vuelve a empezar.
   if j.y > self.alto + 200 then self:reiniciar() end

@@ -30,8 +30,11 @@ function pintar.rueda(dy)
   pintar.scroll = math.max(0, math.min(pintar.maxScroll, pintar.scroll - dy * 40))
 end
 
+-- Lo que ocupa el panel desde el borde derecho. El juego lo usa como pared.
+pintar.ANCHO_PANEL = 360
+
 function pintar.requisitos(R, copiado)
-  local x, y, w = love.graphics.getWidth() - 360, 50, 346
+  local x, y, w = love.graphics.getWidth() - pintar.ANCHO_PANEL, 50, 346
   love.graphics.setColor(0, 0, 0, 0.72)
   love.graphics.rectangle("fill", x, y, w, love.graphics.getHeight() - y - 20, 8)
 

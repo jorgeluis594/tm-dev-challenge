@@ -37,6 +37,14 @@ return function (t)
     esperar(m.jugador.x >= 0, "se quedó dentro por la izquierda")
   end)
 
+  t("no pasa del límite de la derecha", function (esperar)
+    local m = motor.nuevo(960, 540)
+    m.limite = 600
+    for _ = 1, 600 do m:actualizar(1 / 60, { derecha = true }) end
+    esperar(m.jugador.x + m.jugador.w <= 600, "se queda antes del límite")
+    esperar(m.jugador.x + m.jugador.w >= 599, "llega hasta el límite, no se para antes")
+  end)
+
   t("caerse del mundo devuelve al inicio", function (esperar)
     local m = motor.nuevo()
     m.jugador.y = m.alto + 400
