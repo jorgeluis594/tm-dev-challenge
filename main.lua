@@ -12,23 +12,71 @@
   atraviesa el suelo. A partir de ahí, los requisitos van llegando solos.
 ]]
 
--- `motor` y `pintar` no son locales fijos: F5 los vuelve a cargar.
+-- `motor`, `pintar` y `jugadores` no son locales fijos: F5 los vuelve a cargar.
 local motor = require("src.motor")
 local pintar = require("src.pintar")
+local niveles = require("src.niveles")
 local requisitos = require("src.requisitos")
 local decision = require("src.decision")
 local plan = require("src.plan")
+local jugadores = require("src.jugadores")
 
 -- Cámbialo si te damos otra: es el endpoint del goteo.
 local ENDPOINT = os.getenv("TM_ENDPOINT") or
   "https://script.google.com/macros/s/AKfycbzAnxZy6WchTCI93EArs_-bHfEhOm0XoBSa7HhuLEgi6egs6KLzQ4miCovR7Y2A1GH5Ug/exec"
 
-local mundo, panel, correo, clave = nil, true, nil, nil
+-- R-70: un mundo por jugador, del mismo nivel. J1 arriba (WASD), J2 abajo (flechas).
+local mundos, panel, correo, clave = {}, true, nil, nil
 local copiado = 0        -- segundos que queda el aviso en pantalla
 local copiadoQue = ""    -- qué se copió, para decirlo en el aviso
 local fallo = nil        -- el último error de tu código, si lo hubo
 local falloRed = nil     -- y el del panel, que nunca debería tumbar la partida
 local recargado = 0      -- segundos que queda el aviso de recarga
+local listaNiveles = nil -- los niveles leídos de niveles.json
+local nivelActual = 1    -- cuál se juega; N pasa al siguiente
+local falloNiveles = nil -- por qué no se pudo leer niveles.json, si pasó
+
+--[[
+  Lee niveles.json. Si no está o viene roto, el juego no se queda sin nivel:
+  se sigue con los que ya había (al recargar) o con el de por defecto, y el
+  motivo se enseña en pantalla.
+]]
+local function cargarNiveles()
+  local texto, errLeer = love.filesystem.read("niveles.json")
+  local lista, err
+  if texto then lista, err = niveles.leer(texto)
+  else err = "no se pudo leer niveles.json: " .. tostring(errLeer) end
+  if lista then
+    listaNiveles, falloNiveles = lista, nil
+  else
+    falloNiveles = err
+    if not listaNiveles then listaNiveles = { motor.nivelPorDefecto() } end
+  end
+  if nivelActual > #listaNiveles then nivelActual = 1 end
+end
+
+--- Dónde se pinta el mundo i con la ventana de ahora (src/jugadores.lua).
+local function vistaDe(i)
+  return jugadores.vista(i, love.graphics.getWidth(), love.graphics.getHeight(), mundos[i])
+end
+
+--- El jugador no pasa del panel: con el panel visible, la pared está justo antes.
+--- El panel se pinta contra el borde de la ventana, así que la pared sale del
+--- ancho de la ventana, no del nivel (el motor ya la recorta al ancho del nivel).
+--- Cada mundo se pinta escalado, así que la pared se pasa a sus coordenadas.
+local function ajustarLimite()
+  local W = love.graphics.getWidth()
+  for i, m in ipairs(mundos) do
+    m.limite = jugadores.limite(vistaDe(i), W, pintar.ANCHO_PANEL, panel, m)
+  end
+end
+
+--- Los dos mundos, nuevos, en el nivel actual.
+local function mundosNuevos()
+  local res = {}
+  for i = 1, jugadores.N do res[i] = motor.nuevo(listaNiveles[nivelActual]) end
+  return res
+end
 
 --[[
   F5: recargar tu código sin reiniciar la partida.
@@ -45,6 +93,8 @@ local INFRA = {
   ["src.requisitos"] = true, ["src.plan"] = true, ["src.decision"] = true,
   ["src.json"] = true, ["src.hilo_red"] = true,
 }
+-- `src.niveles` no es infraestructura: se recarga con F5, y niveles.json se
+-- vuelve a leer, así que se pueden retocar los niveles sin cerrar el juego.
 
 local function recargar()
   local sueltos = {}
@@ -59,12 +109,19 @@ local function recargar()
   local ok, err = pcall(function ()
     motor = require("src.motor")
     pintar = require("src.pintar")
-    local nuevo = motor.nuevo(love.graphics.getWidth(), love.graphics.getHeight())
-    -- Se conserva dónde estabas: recargar no debería devolverte al principio.
-    if mundo and mundo.jugador and nuevo.jugador then
-      nuevo.jugador.x, nuevo.jugador.y = mundo.jugador.x, mundo.jugador.y
+    niveles = require("src.niveles")
+    jugadores = require("src.jugadores")
+    cargarNiveles()
+    local nuevos = mundosNuevos()
+    -- Se conserva dónde estaba cada uno: recargar no debería devolverte al principio.
+    for i, nuevo in ipairs(nuevos) do
+      local viejo = mundos[i]
+      if viejo and viejo.jugador and nuevo.jugador then
+        nuevo.jugador.x, nuevo.jugador.y = viejo.jugador.x, viejo.jugador.y
+      end
     end
-    mundo = nuevo
+    mundos = nuevos
+    ajustarLimite()
   end)
 
   if not ok then
@@ -116,11 +173,13 @@ function love.load(args)
   -- sin acordarse del argumento.
   if not requisitos.run and not plan.activo then requisitos.reanudar(ENDPOINT) end
 
-  mundo = motor.nuevo(love.graphics.getWidth(), love.graphics.getHeight())
+  cargarNiveles()
+  mundos = mundosNuevos()
+  ajustarLimite()
 end
 
 function love.update(dt)
-  if not mundo then return end
+  if not mundos[1] then return end
   if plan.activo then
     if plan.listo then sellarYEmpezar() end
     return
@@ -145,20 +204,24 @@ function love.update(dt)
   -- Tu código, en una red. Un error no cierra el proceso: se enseña en pantalla
   -- y el resto sigue vivo.
   local ok, err = pcall(function ()
-    mundo:actualizar(dt, {
-      izquierda = love.keyboard.isDown("left", "a"),
-      derecha = love.keyboard.isDown("right", "d"),
-      saltar = love.keyboard.isDown("space", "up", "w"),
-    })
+    -- J1 solo obedece a W/A/D y J2 solo a las flechas; el espacio ya no salta.
+    local entradas = jugadores.entradas(love.keyboard.isDown)
+    for i, m in ipairs(mundos) do m:actualizar(dt, entradas[i]) end
   end)
   if not ok then fallo = tostring(err) end
 end
 
 function love.draw()
-  if not mundo then return end
+  if not mundos[1] then return end
   if plan.activo then plan.dibujar(); return end
 
-  local ok, err = pcall(pintar.mundo, mundo)
+  local ok, err = pcall(function ()
+    local vistas = {}
+    for i = 1, #mundos do vistas[i] = vistaDe(i) end
+    pintar.mundos(mundos, vistas, jugadores.ETIQUETAS)
+  end)
+  -- Si el pintado reventó a medias, que no se quede recortado a una mitad.
+  if not ok then love.graphics.setScissor() end
   if not ok then fallo = tostring(err) end
 
   if falloRed then
@@ -175,6 +238,19 @@ function love.draw()
     love.graphics.setColor(1, 1, 1)
   end
 
+  -- Qué nivel es, y si niveles.json falló, por qué: sin esto el de por
+  -- defecto aparecería en silencio y parecería que el fichero se ignora.
+  if listaNiveles then
+    love.graphics.setColor(0.55, 0.6, 0.7)
+    love.graphics.print(("nivel %d/%d · %s"):format(nivelActual, #listaNiveles,
+      tostring(listaNiveles[nivelActual].nombre)), 14, 52)
+  end
+  if falloNiveles then
+    love.graphics.setColor(0.95, 0.55, 0.35)
+    love.graphics.printf(falloNiveles, 14, 70, love.graphics.getWidth() - 400)
+    love.graphics.setColor(1, 1, 1)
+  end
+
   if recargado > 0 then
     love.graphics.setColor(0.5, 0.85, 0.6)
     love.graphics.print("recargado", 14, 34)
@@ -188,20 +264,38 @@ function love.textinput(t)
   if plan.activo then plan.texto(t) else decision.texto(t) end
 end
 
+--- Ir a un nivel es empezarlo de cero: mundos nuevos (los dos jugadores en el
+--- inicio, sin velocidad ni salto a medias) y la pared del panel recalculada.
+local function irANivel(i)
+  nivelActual = i
+  local ok, err = pcall(function ()
+    mundos = mundosNuevos()
+    ajustarLimite()
+  end)
+  if not ok then fallo = tostring(err) end
+end
+
 function love.keypressed(tecla)
   if plan.teclado(tecla) then return end
   if decision.teclado(tecla, requisitos) then return end
   decision.cerrarAviso(requisitos)
-  if tecla == "tab" then panel = not panel end
+  if tecla == "tab" then panel = not panel; ajustarLimite() end
   -- Terminar antes es un resultado, no una rendición: quien ya tiene lo suyo
   -- acabado y probado no gana nada mirando el reloj.
   if tecla == "e" then decision.terminarYa(requisitos) end
-  if tecla == "r" then fallo = nil; pcall(function () mundo:reiniciar() end) end
+  -- R, P, 1-9, N y F5 son de la partida, no de un jugador: afectan a los dos.
+  if tecla == "r" then
+    fallo = nil
+    pcall(function () for _, m in ipairs(mundos) do m:reiniciar() end end)
+  end
+  if tecla == "p" then pcall(function () for _, m in ipairs(mundos) do m:alternarPausa() end end) end
   -- Los requisitos se trabajan pegándoselos a tu agente de uno en uno, y en un
-  -- lienzo no se pueden seleccionar con el ratón. Cada número copia el suyo;
+  -- lienzo no se pueden seleccionar con el ratón. Shift+número copia el suyo;
   -- C los copia todos, para cuando quieras el panorama completo.
+  -- El número solo, sin Shift, va a ese nivel (más abajo).
+  local shift = love.keyboard.isDown("lshift", "rshift")
   local n = tonumber(tecla)
-  if n and n >= 1 and n <= 9 then
+  if shift and n and n >= 1 and n <= 9 then
     local texto = requisitos.comoTexto(n)
     if texto ~= "" then
       love.system.setClipboardText(texto)
@@ -215,6 +309,14 @@ function love.keypressed(tecla)
       copiado, copiadoQue = 2.5, "todos"
     end
   end
+  if tecla == "n" and listaNiveles then
+    -- El siguiente nivel; después del último, vuelta al primero.
+    irANivel(nivelActual % #listaNiveles + 1)
+  end
+  -- 1..9: ese nivel, desde cero (también el actual: es empezarlo de nuevo).
+  -- Si no hay nivel con ese número, no pasa nada.
+  local indice = not shift and niveles.indiceParaTecla(listaNiveles, tecla)
+  if indice then irANivel(indice) end
   if tecla == "f5" then recargar() end
   if tecla == "escape" then love.event.quit() end
 end
@@ -223,6 +325,8 @@ function love.wheelmoved(_, dy)
   if panel then pintar.rueda(dy) end
 end
 
-function love.resize(w, h)
-  if mundo then mundo.ancho, mundo.alto = w, h end
+-- El nivel tiene su tamaño fijo: cambiar la ventana cambia la escala de cada
+-- mitad y, con ella, dónde cae la pared del panel en el mundo.
+function love.resize()
+  ajustarLimite()
 end

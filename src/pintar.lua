@@ -2,22 +2,57 @@
 -- fichero, deja de poder probarse sin abrir una ventana.
 local pintar = {}
 
-function pintar.mundo(m)
-  love.graphics.clear(0.07, 0.08, 0.11)
-
-  love.graphics.setColor(0.18, 0.21, 0.27)
-  for _, p in ipairs(m.plataformas) do
-    love.graphics.rectangle("fill", p.x, p.y, p.w, p.h, 3)
+--- Un mundo dentro de su mitad de la pantalla (R-70). `v` es la vista de
+--- src/jugadores.lua: { x, y, w, h, escala }. No borra la pantalla: eso se hace
+--- una vez para las dos mitades, en `pintar.mundos`.
+function pintar.mitad(m, v, etiqueta)
+  love.graphics.setScissor(v.x, v.y, v.w, v.h)
+  -- Escalado a mano en vez de push/scale/pop: si algo falla a medias no queda
+  -- una transformación colgada para el resto del frame.
+  local e = v.escala
+  local function caja(c, radio)
+    love.graphics.rectangle("fill", v.x + c.x * e, v.y + c.y * e, c.w * e, c.h * e, radio * e)
   end
 
-  local j = m.jugador
+  love.graphics.setColor(0.18, 0.21, 0.27)
+  for _, p in ipairs(m.plataformas) do caja(p, 3) end
+
   love.graphics.setColor(0.31, 0.61, 0.98)
-  love.graphics.rectangle("fill", j.x, j.y, j.w, j.h, 4)
+  caja(m.jugador, 4)
+
+  if etiqueta then
+    love.graphics.setColor(0.55, 0.6, 0.7)
+    love.graphics.print(etiqueta, v.x + 14, v.y + v.h - 22)
+  end
+
+  -- La pausa tapa la parte jugable de la mitad (hasta la pared del panel).
+  if m.pausado then
+    local w = math.min(m.limite or m.ancho, m.ancho) * v.escala
+    love.graphics.setColor(0, 0, 0, 0.55)
+    love.graphics.rectangle("fill", v.x, v.y, w, v.h)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.printf("PAUSA · P para seguir", v.x, v.y + v.h / 2 - 8, w, "center")
+  end
+  love.graphics.setScissor()
+  love.graphics.setColor(1, 1, 1)
+end
+
+--- Los dos mundos, cada uno en su mitad, con una raya entre ellas.
+function pintar.mundos(mundos, vistas, etiquetas)
+  love.graphics.clear(0.07, 0.08, 0.11)
+  for i, m in ipairs(mundos) do
+    pintar.mitad(m, vistas[i], etiquetas and etiquetas[i])
+  end
+  for i = 2, #vistas do
+    love.graphics.setColor(0.35, 0.4, 0.5)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(0, vistas[i].y, love.graphics.getWidth(), vistas[i].y)
+  end
 
   love.graphics.setColor(0.55, 0.6, 0.7)
   love.graphics.print(
-    "flechas o A/D · espacio salta · R reinicia · C copia · E entrega ya · " ..
-    "F5 recarga tu código · TAB esconde el panel", 14, 12)
+    "J1: A/D y W salta · J2: flechas y arriba salta · R reinicia · P pausa · C copia · " ..
+    "E entrega ya · 1-9 / N nivel · F5 recarga · TAB panel", 14, 12)
   love.graphics.setColor(1, 1, 1)
 end
 
@@ -30,8 +65,11 @@ function pintar.rueda(dy)
   pintar.scroll = math.max(0, math.min(pintar.maxScroll, pintar.scroll - dy * 40))
 end
 
+-- Lo que ocupa el panel desde el borde derecho. El juego lo usa como pared.
+pintar.ANCHO_PANEL = 360
+
 function pintar.requisitos(R, copiado)
-  local x, y, w = love.graphics.getWidth() - 360, 50, 346
+  local x, y, w = love.graphics.getWidth() - pintar.ANCHO_PANEL, 50, 346
   love.graphics.setColor(0, 0, 0, 0.72)
   love.graphics.rectangle("fill", x, y, w, love.graphics.getHeight() - y - 20, 8)
 
@@ -65,7 +103,7 @@ function pintar.requisitos(R, copiado)
       x + 14, y + 52, w - 28)
     -- La ayuda puede ocupar una línea o dos según el ancho de la ventana, así
     -- que se mide: con una altura fija, el primer requisito se montaba encima.
-    local ayuda = "1-9 copia uno · C todos · rueda baja · los tienes en REQUISITOS-RECIBIDOS.md"
+    local ayuda = "Shift+1-9 copia uno · C todos · rueda baja · los tienes en REQUISITOS-RECIBIDOS.md"
     local fuente = love.graphics.getFont()
     local _, lineasAyuda = fuente:getWrap(ayuda, w - 28)
     love.graphics.setColor(0.45, 0.55, 0.7)
